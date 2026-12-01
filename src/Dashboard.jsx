@@ -23,8 +23,8 @@ export default function Dashboard() {
   const [setorSel, setSetorSel] = useState("todos");
   const [statusSel, setStatusSel] = useState("todos");
 
-  const { impressoras = [], estoque = [], repor = [], comProblema = [], coleta = {}, carregando, erro, recarregar } = useDashboard({ intervalo: 60000 });
-  const { dados: movimentacoes = [], carregando: movCarregando, erro: movErro, recarregar: movRecarregar } = useMovimentacoes({ intervalo: 30000 });
+  const { impressoras = [], estoque = [], repor = [], comProblema = [], coleta = {}, carregando, erro, recarregar } = useDashboard({ intervalo: 120000 });
+  const { dados: movimentacoes = [], carregando: movCarregando, erro: movErro, recarregar: movRecarregar } = useMovimentacoes({ intervalo: 120000 });
 
   const setores = useMemo(
     () => ["todos", ...Array.from(new Set(impressoras.map((p) => p.setor).filter(Boolean))).sort()],
