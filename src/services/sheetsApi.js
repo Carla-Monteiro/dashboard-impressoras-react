@@ -2,10 +2,28 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 
 const BASE = '/api/sheets';
 
+/* Dentro do Google Apps Script (app da web) os dados vêm de google.script.run;
+   fora dele (desenvolvimento local / Vercel) continuam vindo de /api/sheets. */
+const noAppsScript = () => typeof window !== 'undefined' && !!(window.google && window.google.script && window.google.script.run);
+
+function viaAppsScript(aba) {
+  return new Promise((ok, falha) => {
+    window.google.script.run
+      .withSuccessHandler((json) => { try { ok(JSON.parse(json)); } catch (e) { falha(e); } })
+      .withFailureHandler((e) => falha(new Error((e && e.message) || String(e))))
+      .lerAba(aba);
+  });
+}
+
 async function listar(aba) {
-  const res = await fetch(`${BASE}?aba=${aba}`);
-  const corpo = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(corpo.erro || `Erro ${res.status}`);
+  let corpo;
+  if (noAppsScript()) {
+    corpo = await viaAppsScript(aba);
+  } else {
+    const res = await fetch(`${BASE}?aba=${aba}`);
+    corpo = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(corpo.erro || `Erro ${res.status}`);
+  }
   // a API pode devolver {erro: "..."} com status 200, ou algo inesperado.
   // Garante array para quem consome não quebrar com .forEach/.map.
   if (!Array.isArray(corpo)) {
@@ -88,11 +106,13 @@ export function useAba(aba, { intervalo, opcional = false } = {}) {
 
   useEffect(() => {
     let vivo = true;
-    const rodar = () => { if (vivo) recarregar(); };
+    // não consulta a planilha enquanto a aba do navegador está escondida
+    const rodar = () => { if (vivo && !document.hidden) recarregar(); };
     rodar();
     if (!intervalo) return () => { vivo = false; };
     const id = setInterval(rodar, intervalo);
-    return () => { vivo = false; clearInterval(id); };
+    document.addEventListener('visibilitychange', rodar);   // voltou para a aba: atualiza
+    return () => { vivo = false; clearInterval(id); document.removeEventListener('visibilitychange', rodar); };
   }, [recarregar, intervalo]);
 
   return { dados, carregando, erro, recarregar };
