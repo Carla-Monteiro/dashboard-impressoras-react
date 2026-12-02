@@ -22,6 +22,10 @@ import time
 import gspread
 from oauth2client.service_account import ServiceAccountCredentials
 from puresnmp import Client, V2C, PyWrapper
+try:
+    from puresnmp.credentials import V1
+except ImportError:  # versão do puresnmp sem SNMP v1: segue só com v2c
+    V1 = None
 
 # ============================================================
 # CONFIGURAÇÃO
@@ -40,6 +44,10 @@ OID_ERRO_STATE = '1.3.6.1.2.1.25.3.5.1.2.1'
 MARCAS_SEM_NIVEL = ["epson"]
 
 TIMEOUT_SNMP = 10        # segundos (OKI e outras lentas)
+TIMEOUT_SNMP_2A = 6      # segunda tentativa, na outra versão do SNMP
+# Algumas impressoras só respondem SNMP v1 (as OKI vêm com "SNMPv3+SNMPv1" e não têm v2c).
+# O leitor tenta as duas versões; nas marcas abaixo começa pela v1.
+MARCAS_SNMP_V1_PRIMEIRO = ["oki"]
 LEITURAS_SIMULTANEAS = 15
 
 # Limpeza automática das abas de histórico (Contadores Diários / Nível Diário):
@@ -193,10 +201,21 @@ async def ler_impressora(imp, limite):
     """Lê contador, erro e nível de toner. Se SNMP falhar, tenta PING."""
     ip, marca = imp["ip"], imp["marca"]
     async with limite:
-        try:
-            client = PyWrapper(Client(ip, V2C("public")))
-            contador = int(await asyncio.wait_for(client.get(oid_contador), timeout=TIMEOUT_SNMP))
-        except Exception:
+        versoes = [V2C, V1]
+        if any(m in marca.strip().lower() for m in MARCAS_SNMP_V1_PRIMEIRO):
+            versoes = [V1, V2C]
+        versoes = [v for v in versoes if v is not None]
+        client, contador = None, None
+        for n, versao in enumerate(versoes):
+            try:
+                tentativa = PyWrapper(Client(ip, versao("public")))
+                contador = int(await asyncio.wait_for(
+                    tentativa.get(oid_contador), timeout=TIMEOUT_SNMP if n == 0 else TIMEOUT_SNMP_2A))
+                client = tentativa
+                break
+            except Exception:
+                continue
+        if client is None:
             status = STATUS_PING if await esta_online(ip) else STATUS_OFF
             return {**imp, "contador": "", "nivel": "", "erro": "", "status": status}
 
